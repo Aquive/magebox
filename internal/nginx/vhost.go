@@ -23,6 +23,9 @@ var vhostTemplateEmbed string
 //go:embed templates/vhost-laravel.conf.tmpl
 var vhostLaravelTemplateEmbed string
 
+//go:embed templates/media-fallback.php
+var mediaFallbackScript []byte
+
 //go:embed templates/proxy.conf.tmpl
 var proxyTemplateEmbed string
 
@@ -78,6 +81,9 @@ type VhostConfig struct {
 	AccessLog      string // Path to access log file
 	ErrorLog       string // Path to error log file
 	CustomNginxDir string // Path to project-level custom nginx snippets directory (if it exists)
+
+	MediaFallbackURL    string // Remote shop base URL for missing media originals ("" = off)
+	MediaFallbackScript string // Absolute path of the PHP script prepended to get.php
 }
 
 // ProxyConfig contains data needed to generate a proxy vhost
@@ -146,6 +152,18 @@ func (g *VhostGenerator) Generate(cfg *config.Config, projectPath string) error 
 		httpsPort = 8443
 	}
 
+	// The script is rewritten on every generate, so an upgrade or a deleted
+	// file repairs itself at the next start.
+	mediaFallbackURL := ""
+	mediaFallbackPath := ""
+	if cfg.IsMagento() && cfg.MediaFallbackURL() != "" {
+		mediaFallbackURL = cfg.MediaFallbackURL()
+		mediaFallbackPath = g.MediaFallbackScriptPath()
+		if err := os.WriteFile(mediaFallbackPath, mediaFallbackScript, 0644); err != nil {
+			return fmt.Errorf("failed to write media fallback script: %w", err)
+		}
+	}
+
 	for _, domain := range cfg.Domains {
 		// Backend port for Varnish is always 8080
 		backendPort := httpPort
@@ -174,6 +192,9 @@ func (g *VhostGenerator) Generate(cfg *config.Config, projectPath string) error 
 			HasStoreCodes: hasStoreCodes,
 			AccessLog:     filepath.Join(logsDir, fmt.Sprintf("%s-access.log", sanitizedDomain)),
 			ErrorLog:      filepath.Join(logsDir, fmt.Sprintf("%s-error.log", sanitizedDomain)),
+
+			MediaFallbackURL:    mediaFallbackURL,
+			MediaFallbackScript: mediaFallbackPath,
 		}
 
 		// Check for project-level custom nginx snippets directory
@@ -201,6 +222,13 @@ func (g *VhostGenerator) Generate(cfg *config.Config, projectPath string) error 
 	}
 
 	return nil
+}
+
+// MediaFallbackScriptPath is where the get.php prepend script for
+// media_fallback is written. One copy serves every project; the remote URL
+// comes per request from nginx.
+func (g *VhostGenerator) MediaFallbackScriptPath() string {
+	return filepath.Join(g.platform.MageBoxDir(), "nginx", "media-fallback.php")
 }
 
 // Remove removes vhost configurations for a project

@@ -347,3 +347,35 @@ func TestServices_GetDatabaseService(t *testing.T) {
 		})
 	}
 }
+
+func TestConfig_ValidateMediaFallback(t *testing.T) {
+	tests := []struct {
+		url     string
+		wantErr bool
+	}{
+		{"https://www.example.com", false},
+		{"https://www.example.com/", false},
+		{"http://staging.example.com:8080", false},
+		{"", true},
+		{"www.example.com", true},
+		{"ftp://example.com", true},
+		{"https://example.com/media", true},
+		{"https://user:pass@example.com", true},
+		{"https://example.com?x=1", true},
+		{`https://example.com";evil`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			cfg := &Config{
+				Name:          "store",
+				Domains:       []Domain{{Host: "store.test"}},
+				PHP:           "8.3",
+				MediaFallback: &MediaFallbackConfig{URL: tt.url},
+			}
+			err := cfg.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Validate(%q) error = %v, wantErr %v", tt.url, err, tt.wantErr)
+			}
+		})
+	}
+}

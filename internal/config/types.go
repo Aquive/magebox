@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,20 +17,21 @@ const (
 
 // Config represents the merged configuration from .magebox and .magebox.local
 type Config struct {
-	Name          string             `yaml:"name"`
-	Type          string             `yaml:"type,omitempty"` // Project type: "magento" (default) or "laravel"
-	Domains       []Domain           `yaml:"domains"`
-	PHP           string             `yaml:"php"`
-	PHPINI        map[string]string  `yaml:"php_ini,omitempty"`
-	PM            *PMConfig          `yaml:"pm,omitempty"`       // PHP-FPM process manager tuning
-	Isolated      bool               `yaml:"isolated,omitempty"` // Use dedicated PHP-FPM master for this project
-	Services      Services           `yaml:"services"`
-	Env           map[string]string  `yaml:"env,omitempty"`
-	Commands      map[string]Command `yaml:"commands,omitempty"`
-	Testing       *TestingConfig     `yaml:"testing,omitempty"`
-	ComposeFile   string             `yaml:"compose_file,omitempty"` // Path to project-specific docker-compose.yml
-	Sandbox       *SandboxConfig     `yaml:"sandbox,omitempty"`
-	IncludeConfig []string           `yaml:"include_config,omitempty"` // Paths to additional config files or directories to merge
+	Name          string               `yaml:"name"`
+	Type          string               `yaml:"type,omitempty"` // Project type: "magento" (default) or "laravel"
+	Domains       []Domain             `yaml:"domains"`
+	PHP           string               `yaml:"php"`
+	PHPINI        map[string]string    `yaml:"php_ini,omitempty"`
+	PM            *PMConfig            `yaml:"pm,omitempty"`       // PHP-FPM process manager tuning
+	Isolated      bool                 `yaml:"isolated,omitempty"` // Use dedicated PHP-FPM master for this project
+	Services      Services             `yaml:"services"`
+	Env           map[string]string    `yaml:"env,omitempty"`
+	Commands      map[string]Command   `yaml:"commands,omitempty"`
+	Testing       *TestingConfig       `yaml:"testing,omitempty"`
+	ComposeFile   string               `yaml:"compose_file,omitempty"` // Path to project-specific docker-compose.yml
+	Sandbox       *SandboxConfig       `yaml:"sandbox,omitempty"`
+	IncludeConfig []string             `yaml:"include_config,omitempty"` // Paths to additional config files or directories to merge
+	MediaFallback *MediaFallbackConfig `yaml:"media_fallback,omitempty"` // Fetch missing media originals from a remote store
 
 	// DeprecationWarnings are filled by the loader for settings that still work
 	// under an old name. Not part of the file itself.
@@ -60,6 +62,25 @@ func (c *Config) GetDefaultRoot() string {
 		return "public"
 	}
 	return "pub"
+}
+
+// MediaFallbackConfig makes missing files under pub/media download on first
+// request from another installation of the same shop, usually production.
+// Only original files are fetched; resized catalog images are generated
+// locally from them, so the local image cache never depends on the remote one.
+type MediaFallbackConfig struct {
+	// URL is the base URL of the remote shop, e.g. https://www.example.com.
+	// Files are fetched from <URL>/media/<path>.
+	URL string `yaml:"url"`
+}
+
+// MediaFallbackURL returns the remote base URL without a trailing slash, or
+// "" when media fallback is not configured.
+func (c *Config) MediaFallbackURL() string {
+	if c.MediaFallback == nil {
+		return ""
+	}
+	return strings.TrimRight(strings.TrimSpace(c.MediaFallback.URL), "/")
 }
 
 // TestingConfig represents the testing configuration
@@ -389,6 +410,35 @@ func (c *Config) Validate() error {
 				Index:   i,
 			}
 		}
+	}
+	if c.MediaFallback != nil {
+		if err := validMediaFallbackURL(c.MediaFallback.URL); err != nil {
+			return &ValidationError{Field: "media_fallback.url", Message: err.Error()}
+		}
+	}
+	return nil
+}
+
+// validMediaFallbackURL accepts a bare http(s) origin such as
+// https://www.example.com. The value ends up inside the generated nginx
+// config, so anything beyond scheme, host and port is refused.
+func validMediaFallbackURL(raw string) error {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return fmt.Errorf("url is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%q is not a valid URL", raw)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("%q must start with http:// or https://", raw)
+	}
+	if u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return fmt.Errorf("%q must be the shop's base URL only, like https://www.example.com", raw)
+	}
+	if !ValidHost(u.Hostname()) {
+		return fmt.Errorf("%q has an invalid host", raw)
 	}
 	return nil
 }

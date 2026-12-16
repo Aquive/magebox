@@ -337,6 +337,32 @@ See [`magebox sandbox`](/reference/commands#magebox-sandbox-tool----tool-args) f
 
 ---
 
+### media_fallback
+
+`object` (Magento only)
+
+Lets a project run without a copy of `pub/media`. When a media file is missing locally, MageBox downloads the **original** from another installation of the shop, usually production, and stores it in `pub/media`. Only files you actually view are fetched, so `pub/media` stays small.
+
+```yaml
+media_fallback:
+  url: https://www.example.com
+```
+
+How it works:
+
+- Missing files under `/media/` already go to Magento's `pub/get.php`. With `media_fallback` set, MageBox puts a small script in front of `get.php` that first downloads the file from `<url>/media/<path>`.
+- Resized product images (`catalog/product/cache/<hash>/...`) are never downloaded. Their original is, and `get.php` resizes it locally, so the local image settings and cache hash do not need to match the remote ones.
+- Once a file is stored, nginx serves it directly. Files that the remote does not have are not stored, and the page behaves as it does without `media_fallback`.
+- Paths nginx refuses to serve (`customer/`, `downloadable/`, `import/`, `custom_options/`, `theme_customization/`) are never fetched. Nothing is ever sent to the remote.
+
+| Property | Type | Description |
+|----------|------|-------------|
+| `url` | string | Base URL of the remote shop: scheme, host and optional port, no path. Remotes behind basic auth are not supported. |
+
+Set it in `.magebox.yaml` for the whole team, or in `.magebox.local.yaml` to point to a different source, such as staging. Run `magebox start` after changing it to regenerate the nginx config.
+
+---
+
 ## Global Configuration (~/.magebox/config.yaml)
 
 ### dns_mode

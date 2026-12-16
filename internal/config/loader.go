@@ -209,6 +209,9 @@ func (l *Loader) merge(main, local *Config) *Config {
 	if local.Sandbox != nil {
 		result.Sandbox = local.Sandbox
 	}
+	if local.MediaFallback != nil {
+		result.MediaFallback = local.MediaFallback
+	}
 
 	// Merge services
 	result.Services = l.mergeServices(main.Services, local.Services)
